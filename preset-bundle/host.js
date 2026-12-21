@@ -30,6 +30,8 @@ function appendTurn(record = {}) {
   const file = path.join(ARCHIVE_ROOT, roleId, `${dateOf(ts)}.jsonl`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const line = { ts, sessionKey, roleId, mode, input, output };
+  // 格式校正标记：'ok' = 走过一次校正后成功；'failed' = 校正不可用/仍不合格，走的兑底提取。
+  if (record.repaired === 'ok' || record.repaired === 'failed') line.repaired = record.repaired;
   fs.appendFileSync(file, `${JSON.stringify(line)}\n`, 'utf8');
 }
 
