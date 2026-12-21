@@ -12,19 +12,19 @@ export function apply(ctx, config = {}) {
       view: () => ({
         v: 1,
         type: 'stack',
-        title: '伴侣预设',
+        title: '沈煦宁',
         children: [
           { type: 'text', text: '当前模式', tone: 'muted' },
           { type: 'text', text: { $: 'data.preset' } },
         ],
       }),
       data: (scope, emit) => {
-        let preset = '未启用伴侣预设';
+        let preset = '未启用沈煦宁';
         try {
           const session = ctx.sessions?.get?.(scope?.sessionId);
           if (session) preset = ctx.agentPresets?.presetForSession?.(session) ?? '未选择';
         } catch { /* 服务未就绪时保留默认文案 */ }
-        emit({ preset: preset === 'companion' ? '伴侣（companion）' : preset });
+        emit({ preset: preset === 'companion' ? '沈煦宁' : preset });
         return () => {};
       },
     });
