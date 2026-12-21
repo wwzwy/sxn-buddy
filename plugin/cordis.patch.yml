@@ -4,7 +4,7 @@
 # name 用 file:// 指向 core.mjs 的绝对路径，按实际安装位置修改（手机 PRoot 内路径）。
 - insert:
     - id: dsh-companion
-      name: "file:///root/.dsh/dsh-go/plugins/dsh-companion/lib/core.mjs"
+      name: "file:///root/.dsh/dsh-go/plugins/sxn-buddy/plugin/lib/core.mjs"
       config:
         projectRoot: "/root/dsh-companion"   # 数据根目录：roles/ archive/ config.json
         defaultMode: "social"                # social=聊天 / assistant=办公
