@@ -1,33 +1,98 @@
 // sxn-buddy preset 子插件：RESPON 过滤 + 存档
-// 挂在 preset 的 plugins 列表里（见 preset-companion.patch.yml）。
+// 挂在 preset 的 plugins 列表里（见 cordis.patch.yml）。
 //
-// 关键区别（对比旧 Host 插件 lib/interceptor.mjs）：
-//   1) 这里 ctx.on('llm/stream', ...) 不加 { global: true }。
-//      preset scope 只接收"选了 companion 预设的 agent"的事件，天然隔离，
-//      不再需要 state.sessions Map 按 sessionId 手工过滤。
-//   2) 人设不在这里注入 messages，而是由 preset 里的 @deepseek-ai/dsh-persona
-//      通过 ctx.systemPrompt.section() 注册，引擎按 scope 自动组装。
-//   3) sessionId 从 llm/stream 的 options.sessionId 取。
-import { BlockAssembler } from '@deepseek-ai/dsh-llm';
+// 零外部 import：不 import @deepseek-ai/dsh-llm，避免 bundle 放在工作区时
+// 解析不到 DSH 安装目录里的包。流块拼装用内联精简版 BlockAssembler。
+// persona/time-context 由 loader 的全局锚点解析，不走 bundle 的 node_modules。
 
 export const name = 'sxn-companion-filter';
 
-// 不导出 Config：patch 里已写死 outputMarker，代码内也有默认值回退。
-// 这样避免 schemastery schema 写法不确定导致激活失败（引擎会把 config 原样传入）。
-
 const TOOL_BLOCK_TYPES = new Set(['tool-call', 'tool_call', 'tool-use', 'tool_use', 'function-call']);
+
+// 精简版 BlockAssembler：只做本插件需要的 text/tool-call 拼装与 usage/finish 收集。
+class TinyBlockAssembler {
+  partials = new Map();
+  order = [];
+  usage;
+  finish;
+  replayState;
+
+  push(chunk) {
+    switch (chunk.type) {
+      case 'block-start':
+        if (!this.partials.has(chunk.index)) {
+          this.order.push(chunk.index);
+          this.partials.set(chunk.index, { blockType: chunk.blockType, text: '', toolCallArguments: '' });
+        }
+        return;
+      case 'text-delta':
+      case 'reasoning-delta': {
+        const p = this.ensure(chunk.index, chunk.type === 'text-delta' ? 'text' : 'reasoning');
+        if (p.block) return;
+        p.text += chunk.text;
+        return;
+      }
+      case 'tool-call-delta': {
+        const p = this.ensure(chunk.index, 'tool-call');
+        if (p.block) return;
+        p.toolCallId = chunk.id;
+        if (chunk.name) p.toolCallName = chunk.name;
+        p.toolCallArguments += chunk.argumentsDelta;
+        return;
+      }
+      case 'block-end': {
+        const p = this.ensure(chunk.index, chunk.block.type);
+        if (p.block) return;
+        p.block = chunk.block;
+        return;
+      }
+      case 'usage':
+        this.usage = chunk.usage;
+        return;
+      case 'finish':
+        this.finish = chunk.reason;
+        this.replayState = chunk.replayState;
+        return;
+      default:
+        return;
+    }
+  }
+
+  ensure(index, blockType) {
+    let p = this.partials.get(index);
+    if (!p) {
+      p = { blockType, text: '', toolCallArguments: '' };
+      this.partials.set(index, p);
+      this.order.push(index);
+    }
+    return p;
+  }
+
+  assemble(p, index) {
+    if (p.block) return p.block;
+    switch (p.blockType) {
+      case 'text': return { type: 'text', text: p.text };
+      case 'reasoning': return { type: 'reasoning', text: p.text };
+      case 'tool-call': return { type: 'tool-call', id: p.toolCallId ?? `call-${index}`, name: p.toolCallName ?? '', arguments: p.toolCallArguments };
+      default: return { type: 'text', text: p.text };
+    }
+  }
+
+  blocks() {
+    return this.order.map((index) => this.assemble(this.partials.get(index), index));
+  }
+}
 
 export function apply(ctx, config = {}) {
   const marker = /^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(config.outputMarker ?? '') ? config.outputMarker : 'RESPON';
 
   // 只在本 preset 的 scope 内生效：选了别的 preset 的 agent 事件不会冒泡到这里。
   ctx.on('llm/stream', (options, next) => {
-    // 标题生成 / 压缩摘要等非聊天调用原样放行。
     if (options.purpose !== undefined || options.sessionId === undefined) return next();
     const sessionId = String(options.sessionId);
 
     return (async function* filtered() {
-      const assembler = new BlockAssembler();
+      const assembler = new TinyBlockAssembler();
       for await (const chunk of next()) assembler.push(chunk);
 
       const blocks = assembler.blocks();
@@ -36,7 +101,7 @@ export function apply(ctx, config = {}) {
 
       let out;
       if (toolBlocks.length > 0) {
-        out = toolBlocks; // 工具轮：透传工具调用
+        out = toolBlocks;
       } else if (finish?.kind === 'stop') {
         const raw = blocks
           .filter((b) => b?.type === 'text' && typeof b.text === 'string')
@@ -44,7 +109,6 @@ export function apply(ctx, config = {}) {
           .join('');
         const text = parseMarker(raw, marker);
         out = text ? [{ type: 'text', text }] : [];
-        // 存档钩子：Host 层通过 ctx.provide('sxnBuddyArchive') 提供（可选）。
         try {
           ctx.sxnBuddyArchive?.appendTurn?.({
             ts: Date.now(),
