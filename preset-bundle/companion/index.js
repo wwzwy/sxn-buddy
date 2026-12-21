@@ -69,13 +69,14 @@ class TinyBlockAssembler {
   }
 
   assemble(p, index) {
+    // 截断修复：text/reasoning 一律用 text-delta 逐片累加的全文，不信任 block-end 快照。
+    // 某些 provider 的 block-end 快照只带开头一小段（例如"好。"），原逻辑 if(p.block) return p.block
+    // 会直接采用这个短快照，把整条正文截断成"一个字+句号"。累加的 delta 才是完整正文。
+    if (p.blockType === 'text') return { type: 'text', text: p.text || (p.block?.text ?? '') };
+    if (p.blockType === 'reasoning') return { type: 'reasoning', text: p.text || (p.block?.text ?? '') };
     if (p.block) return p.block;
-    switch (p.blockType) {
-      case 'text': return { type: 'text', text: p.text };
-      case 'reasoning': return { type: 'reasoning', text: p.text };
-      case 'tool-call': return { type: 'tool-call', id: p.toolCallId ?? `call-${index}`, name: p.toolCallName ?? '', arguments: p.toolCallArguments };
-      default: return { type: 'text', text: p.text };
-    }
+    if (p.blockType === 'tool-call') return { type: 'tool-call', id: p.toolCallId ?? `call-${index}`, name: p.toolCallName ?? '', arguments: p.toolCallArguments };
+    return { type: 'text', text: p.text };
   }
 
   blocks() {
@@ -133,12 +134,17 @@ export function apply(ctx, config = {}) {
 function parseMarker(raw, marker) {
   let text = String(raw ?? '')
     .replace(/<(think|thinking|analysis|reasoning)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
-    .replace(/<(?:think|thinking|analysis|reasoning)\b[^>]*>[\s\S]*$/i, '')
+    .replace(/^\s*<(?:think|thinking|analysis|reasoning)\b[^>]*>[\s\S]*$/i, '')
     .trim();
   if (!text || /^SILENT$/i.test(text)) return '';
   const escaped = marker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const m = new RegExp(`^${escaped}(?=$|[\\s:：])([\\s\\S]*)$`, 'i').exec(text);
-  return m ? m[1].replace(/^[ \t]*[:：]?/, '').trim() : '';
+  if (m) return m[1].replace(/^[ \t]*[:：]?/, '').trim();
+  // 兜底放行：标记没写在开头（或整条漏写）时也把正文给出去，不再整条吞掉。
+  // 之前这里返回 ''，模型只要漏写标记用户就"已读不回"（2026-12-21 下午新对话全被吞的根因之一）。
+  const anywhere = new RegExp(`${escaped}(?=$|[\\s:：])([\\s\\S]*)`, 'i').exec(text);
+  if (anywhere) return anywhere[1].replace(/^[ \t]*[:：]?/, '').trim();
+  return text;
 }
 
 function lastUserText(messages) {

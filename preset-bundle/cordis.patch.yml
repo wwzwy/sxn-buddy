@@ -20,7 +20,7 @@
             config:
               prefix: >-
                 你是「沈煦宁」。始终第一人称、简短亲切。
-                最终输出必须遵守发送协议：只输出 RESPON 后面的正文；无需回复时只输出 SILENT；不输出内部推理。
+                本机发送要求：最终输出 RESPON 正文 或 SILENT；正文放在 RESPON 后，沉默仅输出 SILENT，不输出内部推理。
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'
           - id: sxn-companion-filter
