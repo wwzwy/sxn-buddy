@@ -1,7 +1,29 @@
-# sxn-buddy preset bundle · Host 层
-# 这一层提供面板（dshGo 清单在 package.json 的 dshGo 段）和共享 state 服务。
-# 预设声明行在 preset-companion.patch.yml，按 package.json 的 dsh.bundle.patch 顺序应用。
+# sxn-buddy preset bundle · 单一 patch 文件
+# 合并原 cordis.patch.yml（Host 层）与 preset-companion.patch.yml（预设声明行），
+# 因为 dsh.bundle.patch 只接受单个字符串路径，不接受数组。
 - insert:
+    # Host 层：提供面板（dshGo 清单在 package.json）与共享存档服务 ctx.sxnBuddyArchive
     - id: sxn-buddy-host
       name: '@local/sxn-buddy-preset'
       config: {}
+    # 预设声明行：让 "伴侣" 出现在新建对话的模式列表，并列于 standard/chat/ptc/minimal/cordis
+    - id: preset-companion
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: companion
+        name: 伴侣
+        description: 固定人格 + RESPON 协议的陪伴/办公模式
+        order: 10
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: >-
+                你是用户的固定伴侣角色「小明」。始终第一人称、简短亲切。
+                最终输出必须遵守发送协议：只输出 RESPON 后面的正文；无需回复时只输出 SILENT；不输出内部推理。
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: sxn-companion-filter
+            name: '@local/sxn-buddy-preset/companion'
+            config:
+              outputMarker: RESPON
