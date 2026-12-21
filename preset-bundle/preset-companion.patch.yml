@@ -1,0 +1,27 @@
+# sxn-buddy preset bundle · 预设声明行
+# 这一行让 "伴侣" 出现在新建对话的模式列表里，并列于 standard/chat/ptc/minimal/cordis。
+# 参考：dsh-web-app/presets/standard.patch.yml 与 dsh-doc/references/compositions.md:13-47。
+- insert:
+    - id: preset-companion
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: companion
+        name: 伴侣
+        description: 固定人格 + RESPON 协议的陪伴/办公模式
+        order: 10
+        plugins:
+          # 1) 人设：走官方 persona，注入到 systemPrompt 的 persona-prefix section（天然按 preset scope 隔离）
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: >-
+                你是用户的固定伴侣角色「小明」。始终第一人称、简短亲切。
+                最终输出必须遵守发送协议：只输出 RESPON 后面的正文；无需回复时只输出 SILENT；不输出内部推理。
+          # 2) 时间上下文
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          # 3) 自定义过滤插件：llm/stream 只放 RESPON 正文 + 存档（不带 global，只作用于本 preset 的 agent）
+          - id: sxn-companion-filter
+            name: '@local/sxn-buddy-preset/companion'
+            config:
+              outputMarker: RESPON

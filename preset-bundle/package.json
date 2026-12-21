@@ -1,0 +1,35 @@
+{
+  "name": "@local/sxn-buddy-preset",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "sxn-buddy 预设版 bundle：Host 面板 + 一个并列于 standard/ptc 的 companion 预设",
+  "exports": {
+    ".": "./host.js",
+    "./companion": "./companion/index.js",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "host.js",
+    "companion/index.js",
+    "cordis.patch.yml",
+    "preset-companion.patch.yml",
+    "locale/*.json",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=24.9",
+    "dsh": ">=0.3.0-rc.1 <0.4.0-0"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.4"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": [
+        "./cordis.patch.yml",
+        "./preset-companion.patch.yml"
+      ]
+    }
+  }
+}

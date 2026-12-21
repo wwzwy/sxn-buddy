@@ -1,0 +1,7 @@
+# sxn-buddy preset bundle · Host 层
+# 这一层提供面板（dshGo 清单在 package.json 的 dshGo 段）和共享 state 服务。
+# 预设声明行在 preset-companion.patch.yml，按 package.json 的 dsh.bundle.patch 顺序应用。
+- insert:
+    - id: sxn-buddy-host
+      name: '@local/sxn-buddy-preset'
+      config: {}
