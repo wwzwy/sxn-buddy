@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "sxn-buddy 预设版 bundle：Host 面板 + 一个并列于 standard/ptc 的 companion 预设",
+  "description": "sxn-buddy 预设版 bundle：Host 面板 + 一个并列于 standard/ptc 的沈煦宁预设",
   "exports": {
     ".": "./host.js",
     "./companion": "./companion/index.js",
@@ -30,13 +30,13 @@
   },
   "dshGo": {
     "v": 1,
-    "title": { "zh": "伴侣预设", "en": "Companion Preset" },
+    "title": { "zh": "沈煦宁", "en": "Shen Xuning" },
     "icon": "heart",
     "contributes": {
       "panels": [
         {
           "id": "sxn-companion",
-          "title": { "zh": "伴侣预设", "en": "Companion Preset" },
+          "title": { "zh": "沈煦宁", "en": "Shen Xuning" },
           "icon": "heart",
           "placement": ["session.tab", "chat.panel"],
           "presentation": "sheet"
