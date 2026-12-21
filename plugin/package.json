@@ -1,0 +1,48 @@
+{
+  "name": "dsh-companion",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "description": "sxn-buddy：手机 dsh-go 引擎内伴侣插件 —— 办公(工具) + 聊天(人设) + 聊天记录存档",
+  "dependencies": {
+    "@deepseek-ai/dsh-llm": "0.2.0-rc.2"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh": ">=0.2.0-rc.2 <0.3.0"
+  },
+  "engines": {
+    "node": ">=24.9",
+    "dsh": ">=0.2.2-rc.1 <0.3.0-0"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh": {
+      "optional": true
+    }
+  },
+  "exports": {
+    ".": "./index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "dshGo": {
+    "v": 1,
+    "title": { "zh": "伴侣", "en": "Companion" },
+    "icon": "heart",
+    "contributes": {
+      "panels": [
+        {
+          "id": "companion",
+          "title": { "zh": "伴侣", "en": "Companion" },
+          "icon": "heart",
+          "placement": ["session.tab", "chat.panel"],
+          "presentation": "sheet"
+        }
+      ]
+    }
+  }
+}

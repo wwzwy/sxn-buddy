@@ -1,0 +1,17 @@
+# sxn-buddy · 只注册插件本身，不注册新模型渠道、不 override llm-pi-ai。
+# 原因：拦截发生在引擎内部（llm/stream 钩子），复用用户在 dsh-go 里已选的渠道，
+# 因此彻底避开此前"角色代理渠道不显示"的断点。
+# name 用 file:// 指向 core.mjs 的绝对路径，按实际安装位置修改（手机 PRoot 内路径）。
+- insert:
+    - id: dsh-companion
+      name: "file:///root/.dsh/dsh-go/plugins/dsh-companion/lib/core.mjs"
+      config:
+        projectRoot: "/root/dsh-companion"   # 数据根目录：roles/ archive/ config.json
+        defaultMode: "social"                # social=聊天 / assistant=办公
+        outputMarker: "RESPON"               # 发送协议标记
+        memoryInject: true
+        proactive:
+          enabled: false
+          intervalMinutes: 120                # 每隔多久"醒"一次主动关心
+          quietHours: { from: "23:00", to: "07:00" }   # 深夜不打扰
+        rpcPort: 11230                        # 本地 RPC 端口（Android 用 127.0.0.1 调 proactive/tick）

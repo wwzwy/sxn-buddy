@@ -1,0 +1,7 @@
+# 本地运行生成的密钥/配置（含 rpcToken，绝不上传）
+config.json
+# 依赖（手机引擎侧安装，不进仓库）
+node_modules/
+# 测试/编辑器杂项
+*.log
+.DS_Store
