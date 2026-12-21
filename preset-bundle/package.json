@@ -27,5 +27,21 @@
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
+  },
+  "dshGo": {
+    "v": 1,
+    "title": { "zh": "伴侣预设", "en": "Companion Preset" },
+    "icon": "heart",
+    "contributes": {
+      "panels": [
+        {
+          "id": "sxn-companion",
+          "title": { "zh": "伴侣预设", "en": "Companion Preset" },
+          "icon": "heart",
+          "placement": ["session.tab", "chat.panel"],
+          "presentation": "sheet"
+        }
+      ]
+    }
   }
 }
