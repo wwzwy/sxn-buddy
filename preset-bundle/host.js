@@ -7,6 +7,7 @@ import path from 'node:path';
 import {
   listPersonas, selectedPersona, selectForSession, readPersonaCard,
 } from './companion/personas.mjs';
+import { applyProactive } from './companion/proactive.mjs';
 
 const ARCHIVE_ROOT = '/root/dsh-companion/archive';
 const COMPANION_PRESET = 'companion';
@@ -42,6 +43,11 @@ export const inject = ['dshGo', 'sessionController', 'agentPresets'];
 
 export function apply(ctx, config = {}) {
   ctx.provide('sxnBuddyArchive', { appendTurn });
+
+  // 主动发言：沉默一段时间后自己说一句。服务也挂在这里（root 层），
+  // 面板才能读到开关和状态；放预设子层会被当成服务泄漏拒载。
+  const proactive = applyProactive(ctx, config.proactive ?? {});
+  ctx.provide('sxnBuddyProactive', proactive);
 
   ctx.inject(['dshGo'], (dsh) => {
     async function resolvePreset(sessionId) {
@@ -90,6 +96,10 @@ export function apply(ctx, config = {}) {
           patch: { personaState: `已生效：「${p.name}」·${[...card].length} 字，下一条生效` },
         };
       },
+      toggleProactive: () => {
+        const on = proactive.toggle();
+        return { toast: on ? '主动发言已开' : '主动发言已关', patch: { proactiveToggleLabel: on ? '关闭主动发言' : '开启主动发言' } };
+      },
     };
 
     dsh.dshGo.panel('sxn-companion', {
@@ -108,6 +118,10 @@ export function apply(ctx, config = {}) {
           { type: 'divider' },
           { type: 'text', text: '改卡内容', tone: 'muted' },
           { type: 'text', text: { $: 'data.editHint' } },
+          { type: 'divider' },
+          { type: 'text', text: '主动发言', tone: 'muted' },
+          { type: 'text', text: { $: 'data.proactiveState' } },
+          { type: 'actions', items: [{ label: { $: 'data.proactiveToggleLabel' }, action: 'toggleProactive' }] },
         ],
       }),
       data: async (scope, emit) => {
@@ -121,6 +135,7 @@ export function apply(ctx, config = {}) {
         const editHint = current
           ? `卡在插件数据目录 roles/${current.id}.md，改完回来点「重载」。`
           : '点上面选项选一张卡。';
+        const enabled = proactive.isEnabled();
         emit({
           mode: on ? '沈煦宁（companion）' : preset ? `未启用（当前：${preset}）` : '未启用沈煦宁',
           persona: chosenId,
@@ -129,6 +144,10 @@ export function apply(ctx, config = {}) {
             ? `当前注入「${current.name}」·${[...card].length} 字`
             : '当前未注入',
           editHint,
+          proactiveState: enabled
+            ? (typeof proactive.statusOf === 'function' && sessionId ? proactive.statusOf(sessionId) : '已开启')
+            : '已关闭',
+          proactiveToggleLabel: enabled ? '关闭主动发言' : '开启主动发言',
         });
         return () => {};
       },

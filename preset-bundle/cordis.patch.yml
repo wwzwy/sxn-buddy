@@ -5,7 +5,14 @@
     # Host 层：提供面板（dshGo 清单在 package.json）与共享存档服务 ctx.sxnBuddyArchive
     - id: sxn-buddy-host
       name: '@local/sxn-buddy-preset'
-      config: {}
+      config:
+        proactive:
+          enabled: true
+          idleMinutes: 120
+          intervalMinutes: 240
+          startHour: 9
+          endHour: 22
+          jitterMinutes: 15
     # 预设声明行：让 "沈煦宁" 出现在新建对话的模式列表，并列于 standard/chat/ptc/minimal/cordis
     - id: preset-companion
       name: '@deepseek-ai/dsh-agent-preset'

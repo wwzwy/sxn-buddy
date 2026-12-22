@@ -9,11 +9,13 @@
     "./companion": "./companion/index.js",
     "./locale/*.json": "./locale/*.json",
     "./persona": "./persona/index.js",
-    "./companion/personas.mjs": "./companion/personas.mjs"
+    "./companion/personas.mjs": "./companion/personas.mjs",
+    "./companion/proactive.mjs": "./companion/proactive.mjs"
   },
   "files": [
     "host.js",
     "companion/index.js",
+    "companion/proactive.mjs",
     "cordis.patch.yml",
     "locale/*.json",
     "README.md",
