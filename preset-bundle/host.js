@@ -102,6 +102,28 @@ export function apply(ctx, config = {}) {
       },
     };
 
+    // 本对话实际挂载的插件（只列 companion 预设的）。
+    // 未启用时返回 null，面板就只显示一句「未启用」，不列清单。
+    const pluginRows = async (sessionId) => {
+      const preset = await resolvePreset(sessionId);
+      if (preset !== COMPANION_PRESET) return null;
+      const controller = ctx.get('sessionController');
+      const presets = ctx.get('agentPresets');
+      if (typeof controller?.resolveAgent !== 'function' || typeof presets?.inspectCompositions !== 'function') return null;
+      try {
+        const found = await controller.resolveAgent(sessionId);
+        const agent = found?.agent;
+        if (!agent) return null;
+        const rows = presets.inspectCompositions(agent.ctx)[0]?.modules;
+        if (!Array.isArray(rows)) return null;
+        return rows
+          // activeCompositionModules 只返回已启用且 fiber 已启动的行，无需再过滤
+          .map((m) => m.moduleName.replace(/^@local\//, ''));
+      } catch {
+        return null;
+      }
+    };
+
     dsh.dshGo.panel('sxn-companion', {
       view: () => ({
         v: 2,
@@ -118,6 +140,8 @@ export function apply(ctx, config = {}) {
           { type: 'divider' },
           { type: 'text', text: '改卡内容', tone: 'muted' },
           { type: 'text', text: { $: 'data.editHint' } },
+          { type: 'text', text: '本对话插件', tone: 'muted' },
+          { type: 'text', text: { $: 'data.pluginList' } },
           { type: 'divider' },
           { type: 'text', text: '主动发言', tone: 'muted' },
           { type: 'text', text: { $: 'data.proactiveState' } },
@@ -136,6 +160,7 @@ export function apply(ctx, config = {}) {
           ? `卡在插件数据目录 roles/${current.id}.md，改完回来点「重载」。`
           : '点上面选项选一张卡。';
         const enabled = proactive.isEnabled();
+        const rows = await pluginRows(sessionId);
         emit({
           mode: on ? '沈煦宁（companion）' : preset ? `未启用（当前：${preset}）` : '未启用沈煦宁',
           persona: chosenId,
@@ -144,6 +169,9 @@ export function apply(ctx, config = {}) {
             ? `当前注入「${current.name}」·${[...card].length} 字`
             : '当前未注入',
           editHint,
+          pluginList: rows === null
+            ? '当前对话未启用沈煦宁'
+            : rows.length > 0 ? rows.join('\n') : '已启用（清单读取中…）',
           proactiveState: enabled
             ? (typeof proactive.statusOf === 'function' && sessionId ? proactive.statusOf(sessionId) : '已开启')
             : '已关闭',
