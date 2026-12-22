@@ -1,11 +1,14 @@
 // sxn-buddy preset bundle · Host 层插件
-// 职责：1) 提供一个独立的原生面板（id: sxn-companion，避免与旧插件 companion 冲突）；
-//       2) 通过 ctx.provide 暴露 sxnBuddyArchive 存档服务，供 preset 子插件 companion/index.js 落盘。
+// 职责：1) 原生面板（id: sxn-companion）：人格卡单选 + 「重载」确认生效 + 当前注入状态；
+//       2) 存档服务 sxnBuddyArchive，供 preset 子插件落盘。
+// 交互：点选项只在本地把勾画到那张卡（不 refresh，避免闪退）；点「重载」才写文件、下一轮注入。
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  listPersonas, selectedPersona, selectForSession, readPersonaCard,
+} from './companion/personas.mjs';
 
 const ARCHIVE_ROOT = '/root/dsh-companion/archive';
-const DEFAULT_ROLE = 'shenxuning';
 const COMPANION_PRESET = 'companion';
 
 function dateOf(ts) {
@@ -14,7 +17,7 @@ function dateOf(ts) {
 
 function safeRoleId(value) {
   if (typeof value === 'string' && value && value !== '.' && value !== '..' && !/[\\/\0]/.test(value)) return value;
-  return DEFAULT_ROLE;
+  return 'unknown';
 }
 
 // 沿用旧插件 archive.mjs 的行格式：{ts, sessionKey, roleId, mode, input, output}
@@ -30,23 +33,17 @@ function appendTurn(record = {}) {
   const file = path.join(ARCHIVE_ROOT, roleId, `${dateOf(ts)}.jsonl`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const line = { ts, sessionKey, roleId, mode, input, output };
-  // 格式校正标记：'ok' = 走过一次校正后成功；'failed' = 校正不可用/仍不合格，走的兑底提取。
   if (record.repaired === 'ok' || record.repaired === 'failed') line.repaired = record.repaired;
   fs.appendFileSync(file, `${JSON.stringify(line)}\n`, 'utf8');
 }
 
 export const name = 'sxn-buddy-host';
-// 声明依赖：确保 apply 执行时这些服务已就绪，data 里用 ctx.get 取才是稳定引用。
 export const inject = ['dshGo', 'sessionController', 'agentPresets'];
 
 export function apply(ctx, config = {}) {
-  // preset 子插件通过 ctx.sxnBuddyArchive?.appendTurn?.() 调用；同隔离域可见。
   ctx.provide('sxnBuddyArchive', { appendTurn });
 
   ctx.inject(['dshGo'], (dsh) => {
-    // 用官方同款解析路径：sessionController.resolveAgent(sessionId) -> agent.session
-    // 再交给 agentPresets.presetForSession(session)。不要直接用 ctx.sessions.get 的对象，
-    // 那不是投影 handle 跟踪的同一个 Session，会永远返回 null（面板因此卡在"未启用"）。
     async function resolvePreset(sessionId) {
       if (!sessionId) return null;
       const controller = ctx.get('sessionController');
@@ -61,32 +58,83 @@ export function apply(ctx, config = {}) {
       }
     }
 
+    const buildPersonas = () => listPersonas().map((p) => ({ label: p.name, value: p.id }));
+
+    // 待生效的选择：点选项只存这里（勾由 App 本地画），点「重载」才写文件。按会话分开。
+    const pending = new Map();
+
+    const actions = {
+      // 点选项：只记下待选，不写文件、不 refresh——让勾稳稳停在刚点的那张上。
+      persona: (scope, event) => {
+        const sessionId = scope?.sessionId;
+        const value = event?.value?.value ?? event?.value;
+        if (!sessionId) return { toast: '当前不在对话中' };
+        if (typeof value !== 'string' || !value) return undefined;
+        const p = listPersonas().find((x) => x.id === value);
+        if (!p) return { toast: '没有这张人格卡' };
+        pending.set(sessionId, value);
+        return { toast: `已选「${p.name}」，点「重载」生效` };
+      },
+      // 「重载」只干一件事：把勾中的卡写进选择文件，下一轮注入；当场用 patch 把结果写进面板，不靠 refresh。
+      reloadPersona: (scope) => {
+        const sessionId = scope?.sessionId;
+        if (!sessionId) return { toast: '当前不在对话中' };
+        const value = pending.get(sessionId);
+        if (!value) return { toast: '先在上面选一张卡' };
+        const p = listPersonas().find((x) => x.id === value);
+        if (!p) return { toast: '这张卡找不到了' };
+        if (!selectForSession(sessionId, value)) return { toast: '写入失败，检查文件权限' };
+        const card = readPersonaCard(value);
+        return {
+          toast: `已生效「${p.name}」`,
+          patch: { personaState: `已生效：「${p.name}」·${[...card].length} 字，下一条生效` },
+        };
+      },
+    };
+
     dsh.dshGo.panel('sxn-companion', {
       view: () => ({
-        v: 1,
+        v: 2,
         type: 'stack',
         title: '沈煦宁',
         children: [
           { type: 'text', text: '当前模式', tone: 'muted' },
           { type: 'text', text: { $: 'data.mode' } },
+          { type: 'text', text: '人格卡', tone: 'muted' },
+          { type: 'options', id: 'persona', options: { $: 'data.personas' }, selected: { $: 'data.persona' } },
           { type: 'text', text: '人格注入', tone: 'muted' },
-          { type: 'text', text: { $: 'data.persona' } },
+          { type: 'text', text: { $: 'data.personaState' } },
+          { type: 'actions', items: [{ label: '重载', icon: 'refresh', action: 'reloadPersona' }] },
+          { type: 'divider' },
+          { type: 'text', text: '改卡内容', tone: 'muted' },
+          { type: 'text', text: { $: 'data.editHint' } },
         ],
       }),
       data: async (scope, emit) => {
-        const paint = (mode, persona) => emit({ mode, persona });
-        const preset = await resolvePreset(scope?.sessionId);
+        const sessionId = scope?.sessionId;
+        const preset = await resolvePreset(sessionId);
         const on = preset === COMPANION_PRESET;
-        paint(on ? '沈煦宁（companion）' : preset ? `未启用（当前：${preset}）` : '未启用沈煦宁',
-              on ? '已注入（预设内嵌人设 + RESPON）' : '未注入');
+        const current = selectedPersona(sessionId);
+        // 勾停在「待选」上；personaState 显示文件里「当前实际注入」的卡。两者分工。
+        const chosenId = (sessionId && pending.get(sessionId)) || (current ? current.id : null);
+        const card = current ? readPersonaCard(current.id) : '';
+        const editHint = current
+          ? `卡在插件数据目录 roles/${current.id}.md，改完回来点「重载」。`
+          : '点上面选项选一张卡。';
+        emit({
+          mode: on ? '沈煦宁（companion）' : preset ? `未启用（当前：${preset}）` : '未启用沈煦宁',
+          persona: chosenId,
+          personas: buildPersonas(),
+          personaState: current && card
+            ? `当前注入「${current.name}」·${[...card].length} 字`
+            : '当前未注入',
+          editHint,
+        });
         return () => {};
       },
+      actions,
     });
 
-    // 刷新：同一会话里切换预设时，让面板重新跑 data()。
-    // 用引擎的 agent-preset/selected 全局事件（第一个参数是 session.id）。
-    // 不用 dshGo.onEvent：那条路需要插件声明 hooks capability，否则事件不投递，反而更脆。
-    // 换会话无需刷新：scope.sessionId 变化会生成新的 feed，data() 自动重跑。
     ctx.on('agent-preset/selected', (sessionId) => {
       if (sessionId) dsh.dshGo.refresh('sxn-companion', { sessionId });
     }, { global: true });

@@ -24,6 +24,9 @@ check('带冒号', () => {
 check('不带冒号（人设写法 RESPON 正文）', () => {
   assert.deepEqual(analyzeReply('RESPON 好呀', M), { status: 'ok', text: '好呀', reason: 'ok' });
 });
+check('标记后直接换行（模型常见写法）', () => {
+  assert.deepEqual(analyzeReply('RESPON\n在呢～\n刚才修好了呀', M), { status: 'ok', text: '在呢～\n刚才修好了呀', reason: 'ok' });
+});
 check('容忍多写的 D（RESPOND:）', () => {
   assert.deepEqual(analyzeReply('RESPOND: 好呀', M), { status: 'ok', text: '好呀', reason: 'ok' });
 });
@@ -63,8 +66,8 @@ check('空输出', () => {
   assert.equal(analyzeReply('', M).reason, 'empty');
   assert.equal(analyzeReply('   ', M).reason, 'empty');
 });
-check('未闭合的 think 块吃掉全文 → empty', () => {
-  assert.equal(analyzeReply('<think>只有思考没有回复', M).reason, 'empty');
+check('未闭合 think 标签只删标签、不删内容 → 标记不在开头判 no-marker', () => {
+  assert.equal(analyzeReply('<think>只有思考没有回复', M).reason, 'no-marker');
 });
 check('成对 think 块被剥掉后正常', () => {
   assert.deepEqual(analyzeReply('<think>内部推理</think>RESPON: 好呀', M), { status: 'ok', text: '好呀', reason: 'ok' });
@@ -92,14 +95,17 @@ check('正文里还有思考链 → reasoning', () => {
 });
 
 console.log('lenientReply · 兜底提取（绝不吞）');
-check('取中部标记后的内容', () => {
-  assert.equal(lenientReply('好的，RESPON: 好呀', M), '好呀');
+check('行中标记不切（防误伤）', () => {
+  assert.equal(lenientReply('好的，RESPON: 好呀', M), '好的，RESPON: 好呀');
 });
-check('RESPOND: 也认', () => {
-  assert.equal(lenientReply('好的 RESPOND: 好呀', M), '好呀');
+check('RESPOND: 行首才认', () => {
+  assert.equal(lenientReply('好的\nRESPOND: 好呀', M), '好呀');
 });
 check('没有标记 → 全文', () => {
   assert.equal(lenientReply('今天天气不错', M), '今天天气不错');
+});
+check('行首标记后换行 → 取换行后正文', () => {
+  assert.equal(lenientReply('RESPON\n在呢～', M), '在呢～');
 });
 check('英文动词 respond 不误判', () => {
   assert.equal(lenientReply('I will respond soon', M), 'I will respond soon');
@@ -109,6 +115,20 @@ check('SILENT → 空', () => {
 });
 check('空 → 空', () => {
   assert.equal(lenientReply('', M), '');
+});
+check('未闭合 think 标签不删内容（误伤①）', () => {
+  const raw = '<think>让我想想\n她问我吃了吗\nRESPON: 吃了呀';
+  assert.equal(analyzeReply(raw, M).status, 'invalid');
+  assert.equal(lenientReply(raw, M), '吃了呀');
+});
+check('行中标记不切（误伤②）', () => {
+  assert.equal(
+    lenientReply('她在问我吃了吗，我打算回 RESPON: 吃了呀。不过等下\n先看看语气', M),
+    '她在问我吃了吗，我打算回 RESPON: 吃了呀。不过等下\n先看看语气',
+  );
+});
+check('多个行首标记取最后一个', () => {
+  assert.equal(lenientReply('思考一下\nRESPON: 草稿\nRESPON: 正式回复', M), '正式回复');
 });
 
 console.log('buildRepairPrompt');

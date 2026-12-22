@@ -107,11 +107,12 @@ export function hasReasoningControl(text) {
   return REASONING_CONTROL.test(String(text ?? ''));
 }
 
-// 去掉成对/未闭合的 <think> 块（有些模型会把思考当正文输出）。
+// 剥掉 think 标签：成对块整块剥；孤立/未闭合标签只删标签 token，正文一律保留。
+// 保留内容后 analyzeReply 会因"标记不在开头"判 INVALID → 走格式校正，不再从标签砍到结尾。
 function stripThinking(text) {
   return String(text ?? '')
     .replace(/<(think|thinking|analysis|reasoning)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
-    .replace(/^\s*<(?:think|thinking|analysis|reasoning)\b[^>]*>[\s\S]*$/i, '');
+    .replace(/<\/?(?:think|thinking|analysis|reasoning)\b[^>]*>/gi, '');
 }
 
 // 标记的匹配模式。RESPON 额外容忍多写的 D（RESPOND:），
@@ -119,9 +120,9 @@ function stripThinking(text) {
 function markerPattern(marker) {
   const escaped = marker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   if (marker.toUpperCase() === 'RESPON') {
-    return `${escaped}(?:D[ \\t\\u200b\\ufeff]*[:：]|(?=$|[ \\t\\u200b\\ufeff:：]))`;
+    return `${escaped}(?:D[ \\t\\u200b\\ufeff]*[:：]|(?=$|[ \\t\\r\\n\\u200b\\ufeff:：]))`;
   }
-  return `${escaped}(?=$|[ \\t\\u200b\\ufeff:：])`;
+  return `${escaped}(?=$|[ \\t\\r\\n\\u200b\\ufeff:：])`;
 }
 
 // 行首协议前缀（容忍加粗/零宽字符/全角冒号，可重复剥最多 8 层）。
@@ -170,17 +171,21 @@ export function analyzeReply(raw, marker) {
 }
 
 // 兜底提取：严格解析和格式校正都失败后的最后防线——绝不吞掉回复。
-// 优先取任意位置标记后的内容；没有标记就给去掉思考块的全文。
+// 兜底提取：只认行首（整段开头或换行后的行首）标记，且取最后一个；
+// 行中间的标记（通常是思考文字里提到 RESPON）一律不切，找不到就原样返回全文，绝不吞。
 export function lenientReply(raw, marker) {
   const text = stripThinking(raw).trim();
   if (!text || /^\[?SILENT\]?$/i.test(text)) return '';
-  const anywhere = new RegExp(`${markerPattern(marker)}[ \\t\\u200b\\ufeff]*[:：]?(?:\\*{1,2}|__)?[ \\t\\u200b\\ufeff]*`, 'i');
-  const m = anywhere.exec(text);
+  const head = new RegExp(
+    `(?:^|\\n)[ \\t\\u200b\\ufeff]*(?:\\*{1,2}|__)?${markerPattern(marker)}[ \\t\\u200b\\ufeff]*[:：]?(?:\\*{1,2}|__)?[ \\t\\u200b\\ufeff]*`,
+    'gi',
+  );
+  const m = [...text.matchAll(head)].at(-1);
   if (m) {
     const rest = text.slice(m.index + m[0].length).trim();
     if (rest) return rest;
   }
-  return text;
+  return text;   // 找不到行首标记 → 原样返回全文，绝不切
 }
 
 function escapeHtml(text) {

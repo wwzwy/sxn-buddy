@@ -125,13 +125,13 @@ await check('校正调用经过本插件监听器不被再过滤（递归防护�
   assert.equal(env.archive[0].repaired, 'ok');
 });
 await check('校正后仍不合格 → 兜底提取，绝不吞', async () => {
-  const { env, chunks } = await collect('好的，RESPON: 好呀', { repairFail: true });
+  const { env, chunks } = await collect('我想想\nRESPON: 好呀', { repairFail: true });
   assert.equal(textOf(chunks), '好呀');
   assert.equal(env.calls.length, 1);
   assert.equal(env.archive[0].repaired, 'failed');
 });
 await check('没有 llm 服务 → 跳过校正直接兜底，不抛错', async () => {
-  const { env, chunks } = await collect('好的，RESPON: 好呀', { withLlm: false });
+  const { env, chunks } = await collect('我想想\nRESPON: 好呀', { withLlm: false });
   assert.equal(textOf(chunks), '好呀');
   assert.equal(env.calls.length, 0);
   assert.equal(env.archive[0].repaired, 'failed');
