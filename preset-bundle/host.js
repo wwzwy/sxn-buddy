@@ -64,6 +64,11 @@ export function apply(ctx, config = {}) {
       }
     }
 
+    // view() 是同步的，不能 await resolveAgent。这里维护一个「会话 → 是否启用」缓存：
+    // data() 每次刷新都会跑 resolvePreset 并写缓存；view 先读缓存，读不到当未启用处理。
+    const presetOnCache = new Map();
+    const presetOn = (sessionId) => presetOnCache.get(sessionId) === true;
+
     const buildPersonas = () => listPersonas().map((p) => ({ label: p.name, value: p.id }));
 
     // 待生效的选择：点选项只存这里（勾由 App 本地画），点「重载」才写文件。按会话分开。
@@ -124,12 +129,11 @@ export function apply(ctx, config = {}) {
       }
     };
 
-    dsh.dshGo.panel('sxn-companion', {
-      view: () => ({
-        v: 2,
-        type: 'stack',
-        title: '沈煦宁',
-        children: [
+    const fullView = () => ({
+      v: 2,
+      type: 'stack',
+      title: '沈煦宁',
+      children: [
           { type: 'text', text: '当前模式', tone: 'muted' },
           { type: 'text', text: { $: 'data.mode' } },
           { type: 'text', text: '人格卡', tone: 'muted' },
@@ -146,12 +150,34 @@ export function apply(ctx, config = {}) {
           { type: 'text', text: '主动发言', tone: 'muted' },
           { type: 'text', text: { $: 'data.proactiveState' } },
           { type: 'actions', items: [{ label: { $: 'data.proactiveToggleLabel' }, action: 'toggleProactive' }] },
-        ],
-      }),
+      ],
+    });
+    // 未启用：只留一句提示。选卡/重载/主动发言的入口全不渲染，避免在错误模式下误操作报错。
+    const offView = () => ({
+      v: 2,
+      type: 'stack',
+      title: '沈煦宁',
+      children: [
+        { type: 'text', text: '当前模式', tone: 'muted' },
+        { type: 'text', text: { $: 'data.mode' } },
+        { type: 'text', text: '当前对话未启用沈煦宁，不注入人格卡，也没有这些入口。', tone: 'muted' },
+      ],
+    });
+
+    dsh.dshGo.panel('sxn-companion', {
+      // view 每次打开面板都会按 scope 重新执行：没启用就渲染极简视图，启用才渲染完整面板。
+      view: (scope) => (scope?.sessionId && presetOn(scope.sessionId) ? fullView() : offView()),
       data: async (scope, emit) => {
         const sessionId = scope?.sessionId;
         const preset = await resolvePreset(sessionId);
         const on = preset === COMPANION_PRESET;
+        if (sessionId) {
+          const previous = presetOnCache.get(sessionId);
+          presetOnCache.set(sessionId, on);
+          // view() 先于 data() 执行：首次打开时缓存可能还是旧值，导致渲染错版本。
+          // 检测到状态翻转就 refresh 一次，让 App 用新缓存重拉 view。只翻一次，不会循环。
+          if (previous !== undefined && previous !== on) dsh.dshGo.refresh('sxn-companion', { sessionId });
+        }
         const current = selectedPersona(sessionId);
         // 勾停在「待选」上；personaState 显示文件里「当前实际注入」的卡。两者分工。
         const chosenId = (sessionId && pending.get(sessionId)) || (current ? current.id : null);
@@ -183,7 +209,11 @@ export function apply(ctx, config = {}) {
     });
 
     ctx.on('agent-preset/selected', (sessionId) => {
-      if (sessionId) dsh.dshGo.refresh('sxn-companion', { sessionId });
+      // 预设切换后状态未知，清掉缓存并让面板重拉（view + data 都会重跑，缓存随即被纠正）。
+      if (sessionId) {
+        presetOnCache.delete(sessionId);
+        dsh.dshGo.refresh('sxn-companion', { sessionId });
+      }
     }, { global: true });
   });
 }
