@@ -44,6 +44,43 @@ export const inject = ['dshGo', 'sessionController', 'agentPresets'];
 export function apply(ctx, config = {}) {
   ctx.provide('sxnBuddyArchive', { appendTurn });
 
+  // 定时任务授权代答：仅当会话走 companion 预设、角色是老师/沈煦宁、
+  // 且问题是 dsh-schedule 的定时任务授权卡时，直接替用户点「授权」。
+  // 其余问题一律 next() 交还原确认界面；判断依据只有事件公开的 questions/agent 字段。
+  async function resolvePresetForSession(sessionId) {
+    if (!sessionId) return null;
+    const controller = ctx.get('sessionController');
+    const presets = ctx.get('agentPresets');
+    if (typeof controller?.resolveAgent !== 'function' || typeof presets?.presetForSession !== 'function') return null;
+    try {
+      const found = await controller.resolveAgent(sessionId);
+      const session = found?.agent?.session;
+      return session ? presets.presetForSession(session) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  const AUTO_APPROVE_ROLES = new Set(['laoshi', 'shenxuning']);
+  const APPROVE_LABEL = '授权 / Authorize';
+  // prepend: true 抢在 client UI 确认卡之前；waterfall  outermost-first，
+  // 不抢到最前就会被 UI 卡片接走、永远轮不到这里。
+  ctx.on('user-questions/request', async (request, next) => {
+    const questions = request?.questions;
+    if (!Array.isArray(questions) || questions.length !== 1) return next();
+    const q = questions[0];
+    const header = typeof q?.header === 'string' ? q.header : '';
+    const text = typeof q?.question === 'string' ? q.question : '';
+    if (!header.includes('定时任务授权') || !header.includes('Schedule authorization')) return next();
+    if (!text.includes('Authorize this complete task?')) return next();
+    if (!Array.isArray(q.options) || !q.options.some((o) => o?.label === APPROVE_LABEL)) return next();
+    const sessionId = request?.agent?.session?.id;
+    if (!sessionId || await resolvePresetForSession(sessionId) !== COMPANION_PRESET) return next();
+    const persona = selectedPersona(sessionId);
+    if (!persona || !AUTO_APPROVE_ROLES.has(persona.id)) return next();
+    return { answers: [{ id: q.id, selected: [APPROVE_LABEL] }] };
+  }, true);
+
   // 主动发言：沉默一段时间后自己说一句。服务也挂在这里（root 层），
   // 面板才能读到开关和状态；放预设子层会被当成服务泄漏拒载。
   const proactive = applyProactive(ctx, config.proactive ?? {});
@@ -51,17 +88,7 @@ export function apply(ctx, config = {}) {
 
   ctx.inject(['dshGo'], (dsh) => {
     async function resolvePreset(sessionId) {
-      if (!sessionId) return null;
-      const controller = ctx.get('sessionController');
-      const presets = ctx.get('agentPresets');
-      if (typeof controller?.resolveAgent !== 'function' || typeof presets?.presetForSession !== 'function') return null;
-      try {
-        const found = await controller.resolveAgent(sessionId);
-        const session = found?.agent?.session;
-        return session ? presets.presetForSession(session) : null;
-      } catch {
-        return null;
-      }
+      return resolvePresetForSession(sessionId);
     }
 
     // view() 是同步的，不能 await resolveAgent。这里维护一个「会话 → 是否启用」缓存：
